@@ -1,0 +1,40 @@
+name: Python Example Service
+
+on:
+  push:
+    branches:
+      - main
+      - add-python-ci-example
+    paths:
+      - "examples/python-service/**"
+      - ".github/workflows/python-service.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build and Test Python Service
+    runs-on: [self-hosted, linux, x64, ubuntu-24.04, standardized]
+
+    defaults:
+      run:
+        working-directory: examples/python-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Python version
+        run: python3.12 --version
+
+      - name: Create virtual environment
+        run: python3.12 -m venv .venv
+
+      - name: Install dependencies
+        run: |
+          .venv/bin/python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: .venv/bin/python -m pytest
+
+      - name: Run lint
+        run: make lint

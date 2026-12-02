@@ -8,3 +8,6 @@ actions-runner/
 __pycache__/
 *.pyc
 .venv/
+.ruff_cache/
+.pytest_cache/
+*.py[cod]
