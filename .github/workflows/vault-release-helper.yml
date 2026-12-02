@@ -1,0 +1,75 @@
+name: Vault Release Helper
+
+on:
+  push:
+    branches:
+      - add-vault-release-helper
+    paths:
+      - ".github/workflows/vault-release-helper.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-helper:
+    name: Validate Vault and Release Tools
+    runs-on: [self-hosted, linux, x64, ubuntu-24.04, standardized]
+
+    env:
+      VAULT_ADDR: http://127.0.0.1:8200
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Vault version
+        run: |
+          vault version
+          vault version | grep -F "Vault v2.2.2"
+
+      - name: Login to local Vault
+        env:
+          LAB_VAULT_TOKEN: ${{ secrets.LAB_VAULT_TOKEN }}
+        run: |
+          test -n "$LAB_VAULT_TOKEN"
+          vault login -no-store "$LAB_VAULT_TOKEN"
+
+      - name: Read lab secret
+        env:
+          VAULT_TOKEN: ${{ secrets.LAB_VAULT_TOKEN }}
+        run: |
+          SECRET_VALUE=$(vault kv get -format=json secret/lab | jq -r '.data.data.message')
+          test "$SECRET_VALUE" = "sandbox release helper secret"
+          echo "Successfully read the restricted lab secret"
+
+      - name: Verify GitHub CLI
+        run: gh --version
+
+      - name: Download and extract previous release ZIP
+        run: |
+          mkdir -p release-assets extracted
+
+          LATEST_RELEASE=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
+
+          if [ -n "$LATEST_RELEASE" ]; then
+            ZIP_ASSETS=$(gh release view "$LATEST_RELEASE" --json assets --jq '[.assets[].name | select(endswith(".zip"))] | length')
+
+            if [ "$ZIP_ASSETS" -gt 0 ]; then
+              gh release download "$LATEST_RELEASE" --pattern '*.zip' --dir release-assets
+
+              find release-assets -type f -name '*.zip' -print0 |
+                while IFS= read -r -d '' archive; do
+                  unzip -t "$archive"
+                  unzip -o "$archive" -d extracted
+                done
+            else
+              echo "Latest release has no ZIP assets; skipping download"
+            fi
+          else
+            echo "No previous release found; skipping download"
+          fi
+
+      - name: Verify GitHub API connectivity
+        run: curl --fail --silent --show-error https://api.github.com/zen
