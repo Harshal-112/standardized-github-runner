@@ -34,7 +34,7 @@ jobs:
           LAB_VAULT_TOKEN: ${{ secrets.LAB_VAULT_TOKEN }}
         run: |
           test -n "$LAB_VAULT_TOKEN"
-          vault login -no-store -no-print "$LAB_VAULT_TOKEN"
+          vault login -no-store "$LAB_VAULT_TOKEN"
 
       - name: Read lab secret
         env:
