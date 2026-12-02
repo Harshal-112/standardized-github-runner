@@ -1,4 +1,3 @@
-
 # Standardized GitHub Actions Runner - Tool Inventory
 
 ## Target Environment
@@ -6,31 +5,33 @@
 - Operating System: Ubuntu 24.04 LTS
 - Architecture: x86_64
 - Runner: GitHub Actions self-hosted runner
-- Runner execution user: harshal (non-root)
+- Runner execution user: Non-root user
 - Provisioning: Ansible
 
 ## Pinned Tool Versions
 
-| Tool | Exact Version | Installation Method | Purpose |
-|---|---|---|---|
-| Git | 2.43.0-1ubuntu7.4 | APT | Repository checkout and version control |
-| curl | 8.5.0-2ubuntu10.16 | APT | HTTP requests and downloads |
-| jq | 1.7.1-3ubuntu0.24.04.2 | APT | JSON parsing |
-| GNU tar | 1.35+dfsg-3ubuntu0.4 | APT | Archive creation and extraction |
-| zip | 3.0-13ubuntu0.2 | APT | ZIP archive creation |
-| unzip | 6.0-28ubuntu4.1 | APT | ZIP archive extraction |
-| GNU Make | 4.3-4.1build2 | APT | Build and lint commands |
-| Node.js | 22.23.5 | Official binary archive | Node.js application builds and tests |
-| npm | 10.9.9 | Bundled with Node.js installation | Node.js dependency management |
-| Python | 3.12.3-1ubuntu0.17 | APT | Python application execution |
-| Python venv | 3.12 standard library | APT | Isolated Python environments |
-| pip | 24.0 | APT | Python dependency installation |
-| HashiCorp Vault | 2.2.2 | Official binary archive | Lab secret-management integration |
-| GitHub CLI | 2.45.0-1ubuntu0.3 | APT | GitHub release and repository operations |
+| Tool | Exact Version | Installation Method |
+|---|---|---|
+| Git | 1:2.43.0-1ubuntu7.4 | APT |
+| curl | 8.5.0-2ubuntu10.16 | APT |
+| jq | 1.7.1-3ubuntu0.24.04.2 | APT |
+| GNU tar | 1.35+dfsg-3ubuntu0.4 | APT |
+| zip | 3.0-13ubuntu0.2 | APT |
+| unzip | 6.0-28ubuntu4.1 | APT |
+| GNU Make | 4.3-4.1build2 | APT |
+| Node.js | 22.23.5 | Official binary archive |
+| npm | 10.9.9 | Bundled with Node.js |
+| Python | 3.12.3 | APT |
+| Python APT package | 3.12.3-1ubuntu0.17 | APT |
+| Python venv package | 3.12.3-1ubuntu0.17 | APT |
+| pip runtime | 24.0 | APT |
+| Python pip package | 24.0+dfsg-1ubuntu1.3 | APT |
+| HashiCorp Vault | 2.2.2 | Official binary archive |
+| GitHub CLI | 2.45.0-1ubuntu0.3 | APT |
 
 ## Version Verification
 
-The Ansible role installs the specified versions.
+The Ansible role installs the pinned versions.
 
 The validation script at `scripts/validate-tools.sh` checks:
 
@@ -42,13 +43,17 @@ The validation script at `scripts/validate-tools.sh` checks:
 - GNU Make execution.
 - GitHub CLI version.
 
-The GitHub Actions workflow `.github/workflows/runner-check.yml` executes this validation on the self-hosted runner.
+The workflow `.github/workflows/runner-check.yml` executes this validation on the self-hosted runner.
 
 ## Version Management
 
-Tool versions must be updated in the Ansible role, this inventory, and the validation script together.
+Tool versions must be updated consistently in:
 
-Changes should be tested on a lab VM before being proposed for deployment.
+1. Ansible role defaults and verification tasks.
+2. This tool inventory.
+3. The validation script.
+
+Changes must be tested on a lab VM before being proposed for deployment.
 
 ## Security and Execution
 
@@ -59,4 +64,4 @@ Changes should be tested on a lab VM before being proposed for deployment.
 
 ## Scope
 
-The inventory covers the tools required by the runner validation and example workflows. Additional tools should only be introduced when a documented workflow requires them.
+The inventory covers tools required by runner validation and example workflows. Additional tools should only be introduced when a documented workflow requires them.

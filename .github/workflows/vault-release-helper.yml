@@ -1,11 +1,6 @@
 name: Vault Release Helper
 
 on:
-  push:
-    branches:
-      - add-vault-release-helper
-    paths:
-      - ".github/workflows/vault-release-helper.yml"
   workflow_dispatch:
 
 permissions:
