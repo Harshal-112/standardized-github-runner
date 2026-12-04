@@ -151,39 +151,29 @@
     fail_msg: "Expected Vault {{ vault_version }}, got {{ vault_version_output.stdout }}"
     success_msg: "Vault version verified"
 
+
 - name: Verify exact APT package versions
   ansible.builtin.command:
     argv:
       - dpkg-query
       - -W
       - "-f=${Version}"
-      - "{{ item.name }}"
+      - "{{ item.split('=', 1)[0] }}"
   register: package_version_checks
   changed_when: false
   failed_when: >
     package_version_checks.rc != 0 or
-    package_version_checks.stdout != item.version
-  loop:
-    - { name: git, version: "1:2.43.0-1ubuntu7.4" }
-    - { name: curl, version: "8.5.0-2ubuntu10.16" }
-    - { name: jq, version: "1.7.1-3ubuntu0.24.04.2" }
-    - { name: tar, version: "1.35+dfsg-3ubuntu0.4" }
-    - { name: zip, version: "3.0-13ubuntu0.2" }
-    - { name: unzip, version: "6.0-28ubuntu4.1" }
-    - { name: make, version: "4.3-4.1build2" }
-    - { name: python3.12, version: "3.12.3-1ubuntu0.17" }
-    - { name: python3.12-venv, version: "3.12.3-1ubuntu0.17" }
-    - { name: python3-pip, version: "24.0+dfsg-1ubuntu1.3" }
-    - { name: gh, version: "2.45.0-1ubuntu0.3" }
+    package_version_checks.stdout != item.split('=', 1)[1]
+  loop: "{{ apt_packages }}"
   loop_control:
-    label: "{{ item.name }}"
+    label: "{{ item.split('=', 1)[0] }}"
 
 - name: Report verified package versions
   ansible.builtin.debug:
-    msg: "{{ item.item.name }}: {{ item.stdout }}"
+    msg: "{{ item.item.split('=', 1)[0] }}: {{ item.stdout }}"
   loop: "{{ package_version_checks.results }}"
   loop_control:
-    label: "{{ item.item.name }}"
+    label: "{{ item.item.split('=', 1)[0] }}"
 
 - name: Configure GitHub Actions runner lifecycle
   ansible.builtin.include_tasks: runner.yml
