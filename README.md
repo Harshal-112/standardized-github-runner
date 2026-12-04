@@ -59,7 +59,7 @@ This project standardizes runner environments through pinned tool versions, auto
 
 ## Prerequisites
 
-- Ubuntu 24.04 LTS VM
+- Ubuntu 24.04 LTS lab VM
 - Internet connectivity
 - A sudo-capable user
 - Git and Ansible
@@ -72,6 +72,8 @@ sudo apt install -y git ansible
 ```
 
 ## Provisioning
+
+**Important:** Perform provisioning and testing on your own lab or sandbox VM. The playbook installs packages and modifies system-level executable links. Do not run it casually on a shared or production runner.
 
 Clone the repository:
 
@@ -202,7 +204,17 @@ LAB_VAULT_TOKEN
 
 Do not use production credentials or expose the Vault root token. The development server stores data in memory, so its data is lost when it stops.
 
+## Docker Decision
+
+Docker is intentionally excluded from the standardized tool inventory because the current acceptance workflows do not require container builds or Docker-based execution.
+
+Docker can be added when a documented workload requires container-related operations. Tools should be included based on actual workflow requirements rather than installed without a defined use case.
+
 ## Break/Fix Demonstration
+
+**Warning:** This demonstration temporarily disables the Node.js executable link and can cause running or newly scheduled jobs on the affected runner to fail.
+
+Perform it only on an isolated lab VM with no active runner workloads. Do not perform this demonstration on a shared or production runner.
 
 On your lab VM, temporarily disable the Node.js executable link:
 
@@ -232,7 +244,15 @@ Run validation again:
 
 The validator should pass after Ansible restores the executable link.
 
-Only perform this demonstration on your own lab VM.
+Only perform this demonstration on your own isolated lab VM.
+
+## Validation Status
+
+Tool installation, version validation, and GitHub Actions workflow checks have been validated in the current lab environment.
+
+Fresh runner registration and deregistration procedures are documented but have not yet been tested on a disposable VM. Do not treat those procedures as production-validated.
+
+A successful CI workflow validates the checks executed by that workflow. It does not independently prove that every runner lifecycle operation works.
 
 ## Security
 
