@@ -1,4 +1,3 @@
-
 name: Runner Environment Validation
 
 on:
@@ -7,14 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   validate-runner:
-    name: Validate Standardized Self-Hosted Runner
-    runs-on: [self-hosted, linux, x64, ubuntu-24.04, standardized]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Validate installed tools
-        run: ./scripts/validate-tools.sh
+    uses: ./.github/workflows/reusable-runner-check.yml

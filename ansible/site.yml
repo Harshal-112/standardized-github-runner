@@ -1,7 +1,11 @@
+
 ---
 - name: Configure standardized GitHub Actions runner
   hosts: runner
   become: true
+
+  vars_files:
+    - ../versions.json
 
   roles:
     - runner_setup

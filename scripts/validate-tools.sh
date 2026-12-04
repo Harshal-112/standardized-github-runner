@@ -3,26 +3,39 @@
 
 set -Eeuo pipefail
 
-# Exact versions for the Ubuntu 24.04 x86_64 runner baseline.
-EXPECTED_NODE="${EXPECTED_NODE:-22.23.5}"
-EXPECTED_NPM="${EXPECTED_NPM:-10.9.9}"
-EXPECTED_PYTHON="${EXPECTED_PYTHON:-3.12.3}"
-EXPECTED_PIP="${EXPECTED_PIP:-24.0}"
-EXPECTED_VAULT="${EXPECTED_VAULT:-2.2.2}"
+# Locate the repository independently of the current working directory.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+VERSIONS_FILE="$REPO_ROOT/versions.json"
 
-declare -A EXPECTED_PACKAGES=(
-  [git]="1:2.43.0-1ubuntu7.4"
-  [curl]="8.5.0-2ubuntu10.16"
-  [jq]="1.7.1-3ubuntu0.24.04.2"
-  [tar]="1.35+dfsg-3ubuntu0.4"
-  [zip]="3.0-13ubuntu0.2"
-  [unzip]="6.0-28ubuntu4.1"
-  [make]="4.3-4.1build2"
-  [python3.12]="3.12.3-1ubuntu0.17"
-  [python3.12-venv]="3.12.3-1ubuntu0.17"
-  [python3-pip]="24.0+dfsg-1ubuntu1.3"
-  [gh]="2.45.0-1ubuntu0.3"
-)
+# Load and validate the central version configuration.
+if [[ ! -f "$VERSIONS_FILE" ]]; then
+  echo "[FAIL] versions.json not found at $VERSIONS_FILE" >&2
+  exit 1
+fi
+
+if ! python3 -m json.tool "$VERSIONS_FILE" >/dev/null 2>&1; then
+  echo "[FAIL] versions.json is not valid JSON" >&2
+  exit 1
+fi
+
+read_version() {
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+value = data[sys.argv[2]]
+if not isinstance(value, str):
+    raise SystemExit(f"Expected a string for {sys.argv[2]}")
+print(value)
+' "$VERSIONS_FILE" "$1"
+}
+
+EXPECTED_NODE="${EXPECTED_NODE:-$(read_version nodejs_version)}"
+EXPECTED_NPM="${EXPECTED_NPM:-$(read_version npm_version)}"
+EXPECTED_PYTHON="${EXPECTED_PYTHON:-$(read_version python_version)}"
+EXPECTED_PIP="${EXPECTED_PIP:-$(read_version pip_version)}"
+EXPECTED_VAULT="${EXPECTED_VAULT:-$(read_version vault_version)}"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -92,6 +105,7 @@ check_exact_version() {
 echo "=========================================="
 echo " Standardized Runner Environment Check"
 echo "=========================================="
+echo "Version source: $VERSIONS_FILE"
 
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT
@@ -99,9 +113,22 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 echo ""
 echo "===== APT PACKAGE VERSION CHECKS ====="
 
-for package in "${!EXPECTED_PACKAGES[@]}"; do
-  check_package_version "$package" "${EXPECTED_PACKAGES[$package]}"
-done
+while IFS= read -r package_pin; do
+  [[ -n "$package_pin" ]] || continue
+
+  package="${package_pin%%=*}"
+  expected="${package_pin#*=}"
+
+  check_package_version "$package" "$expected"
+done < <(
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+for package in data["apt_packages"]:
+    print(package)
+' "$VERSIONS_FILE"
+)
 
 echo ""
 echo "===== NODE.JS AND NPM ====="
@@ -224,13 +251,29 @@ fi
 echo ""
 echo "===== GITHUB CLI ====="
 
-if gh --version >/dev/null 2>&1; then
+if command -v gh >/dev/null 2>&1; then
   ACTUAL_GH=$(gh --version | awk 'NR==1 {print $3}')
 
-  if [[ "$ACTUAL_GH" == "2.45.0" ]]; then
+  GH_PACKAGE_PIN=$(
+    python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+for item in data["apt_packages"]:
+    if item.startswith("gh="):
+        print(item.split("=", 1)[1])
+        break
+else:
+    raise SystemExit("gh package pin missing from versions.json")
+' "$VERSIONS_FILE"
+  )
+
+  EXPECTED_GH="${GH_PACKAGE_PIN%%-*}"
+
+  if [[ "$ACTUAL_GH" == "$EXPECTED_GH" ]]; then
     pass "GitHub CLI version $ACTUAL_GH"
   else
-    fail "GitHub CLI expected 2.45.0, found $ACTUAL_GH"
+    fail "GitHub CLI expected $EXPECTED_GH, found $ACTUAL_GH"
   fi
 else
   fail "GitHub CLI is missing"

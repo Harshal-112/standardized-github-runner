@@ -1,0 +1,209 @@
+
+---
+- name: Validate runner configuration
+  ansible.builtin.assert:
+    that:
+      - runner_repository_url is match('^https://github.com/.+/.+$')
+      - runner_directory.startswith(runner_home + '/')
+      - runner_directory != runner_home
+      - actions_runner_version | length > 0
+      - actions_runner_sha256 | length == 64
+      - actions_runner_sha256 is match('^[a-fA-F0-9]{64}$')
+      - runner_name | length > 0
+      - runner_user | length > 0
+      - runner_group | length > 0
+      - runner_work_directory | length > 0
+      - runner_labels | length > 0
+    fail_msg: "Runner configuration values are invalid."
+
+- name: Create non-root runner group
+  ansible.builtin.group:
+    name: "{{ runner_group }}"
+    state: present
+
+- name: Create non-root runner user
+  ansible.builtin.user:
+    name: "{{ runner_user }}"
+    group: "{{ runner_group }}"
+    home: "{{ runner_home }}"
+    create_home: true
+    shell: /bin/bash
+    state: present
+
+- name: Create runner directory
+  ansible.builtin.file:
+    path: "{{ runner_directory }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_group }}"
+    mode: "0755"
+
+# Check existing registration BEFORE downloading or extracting anything.
+
+- name: Check whether runner is already configured
+  ansible.builtin.stat:
+    path: "{{ runner_directory }}/.runner"
+  register: runner_configuration_file
+
+- name: Check managed runner directory contents
+  ansible.builtin.find:
+    paths: "{{ runner_directory }}"
+    hidden: true
+    recurse: false
+  register: runner_directory_contents
+  when: not runner_configuration_file.stat.exists
+
+- name: Refuse to reuse a partially initialized runner directory
+  ansible.builtin.assert:
+    that:
+      - runner_directory_contents.matched == 0
+    fail_msg: >-
+      Runner directory contains files but has no .runner registration.
+      Refusing to continue. Inspect and clean up the directory manually.
+  when: not runner_configuration_file.stat.exists
+
+- name: Read existing runner registration
+  ansible.builtin.slurp:
+    src: "{{ runner_directory }}/.runner"
+  register: existing_runner_metadata
+  when: runner_configuration_file.stat.exists
+
+- name: Verify existing runner identity
+  ansible.builtin.assert:
+    that:
+      - (existing_runner_metadata.content | b64decode | from_json).agentName == runner_name
+      - (existing_runner_metadata.content | b64decode | from_json).gitHubUrl == runner_repository_url
+    fail_msg: >-
+      Existing runner registration does not match the configured runner name
+      and repository. Refusing to reuse this registration.
+  when: runner_configuration_file.stat.exists
+
+- name: Read installed runner version
+  ansible.builtin.command:
+    argv:
+      - "{{ runner_directory }}/bin/Runner.Listener"
+      - "--version"
+  register: installed_runner_version
+  changed_when: false
+  when: runner_configuration_file.stat.exists
+
+- name: Verify installed runner version
+  ansible.builtin.assert:
+    that:
+      - installed_runner_version.stdout | trim == actions_runner_version
+    fail_msg: >-
+      Installed runner version {{ installed_runner_version.stdout | default('unknown') }}
+      does not match pinned version {{ actions_runner_version }}.
+      Upgrade the runner through a controlled process before continuing.
+  when: runner_configuration_file.stat.exists
+
+- name: Download pinned GitHub Actions runner archive
+  ansible.builtin.get_url:
+    url: "{{ actions_runner_download_url }}"
+    dest: "{{ runner_home }}/actions-runner-{{ actions_runner_version }}.tar.gz"
+    checksum: "sha256:{{ actions_runner_sha256 }}"
+    owner: "{{ runner_user }}"
+    group: "{{ runner_group }}"
+    mode: "0644"
+  when: not runner_configuration_file.stat.exists
+
+- name: Extract GitHub Actions runner
+  ansible.builtin.unarchive:
+    src: "{{ runner_home }}/actions-runner-{{ actions_runner_version }}.tar.gz"
+    dest: "{{ runner_directory }}"
+    remote_src: true
+    owner: "{{ runner_user }}"
+    group: "{{ runner_group }}"
+    creates: "{{ runner_directory }}/config.sh"
+  when: not runner_configuration_file.stat.exists
+
+- name: Validate registration token when fresh registration is required
+  ansible.builtin.assert:
+    that:
+      - lookup('env', runner_registration_token_env) | length > 0
+    fail_msg: >-
+      The runner is not configured and {{ runner_registration_token_env }}
+      is not set on the Ansible control machine.
+    quiet: true
+  when: not runner_configuration_file.stat.exists
+  no_log: true
+
+- name: Configure GitHub Actions runner
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [
+          runner_directory + '/config.sh',
+          '--unattended',
+          '--url',
+          runner_repository_url,
+          '--token',
+          lookup('env', runner_registration_token_env),
+          '--name',
+          runner_name,
+          '--labels',
+          runner_labels,
+          '--work',
+          runner_work_directory
+        ] + (['--disableupdate'] if runner_disable_update | bool else [])
+      }}
+  args:
+    chdir: "{{ runner_directory }}"
+  become_user: "{{ runner_user }}"
+  when: not runner_configuration_file.stat.exists
+  no_log: true
+
+- name: Set runner directory ownership
+  ansible.builtin.file:
+    path: "{{ runner_directory }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_group }}"
+    recurse: true
+
+- name: Verify runner registration exists after configuration
+  ansible.builtin.stat:
+    path: "{{ runner_directory }}/.runner"
+  register: runner_registration_after_config
+
+- name: Refuse to install service without runner registration
+  ansible.builtin.assert:
+    that:
+      - runner_registration_after_config.stat.exists
+    fail_msg: "Runner registration is missing. Refusing to install its service."
+
+- name: Install GitHub Actions runner systemd service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ runner_service_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=GitHub Actions Runner ({{ runner_name }})
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      ExecStart={{ runner_directory }}/bin/runsvc.sh
+      User={{ runner_user }}
+      WorkingDirectory={{ runner_directory }}
+      KillMode=process
+      KillSignal=SIGTERM
+      TimeoutStopSec=5min
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+  register: runner_service_unit
+
+- name: Reload systemd configuration
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Enable and start GitHub Actions runner service
+  ansible.builtin.systemd:
+    name: "{{ runner_service_name }}"
+    enabled: true
+    state: "{{ 'restarted' if runner_service_unit.changed else 'started' }}"

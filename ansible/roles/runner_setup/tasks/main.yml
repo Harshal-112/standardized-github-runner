@@ -184,3 +184,7 @@
   loop: "{{ package_version_checks.results }}"
   loop_control:
     label: "{{ item.item.name }}"
+
+- name: Configure GitHub Actions runner lifecycle
+  ansible.builtin.include_tasks: runner.yml
+  when: configure_github_runner | bool

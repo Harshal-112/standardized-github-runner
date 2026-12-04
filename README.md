@@ -2,43 +2,52 @@
 
 An Ansible-managed GitHub Actions self-hosted runner environment for Ubuntu 24.04 LTS (x86_64).
 
-This project standardizes runner environments by installing pinned tool versions, validating their functionality, and providing example CI workflows for Node.js, Python, and HashiCorp Vault.
+This project standardizes runner environments through pinned tool versions, automated installation, functional validation, and reusable GitHub Actions workflows.
 
 ## Objectives
 
 - Provision tools using a single Ansible role.
-- Maintain consistent, pinned tool versions.
+- Maintain consistent versions through a central `versions.json` file.
+- Configure GitHub Actions runners through optional Ansible lifecycle automation.
 - Run GitHub Actions jobs as a non-root user.
-- Validate exact tool versions and functionality.
-- Demonstrate Node.js, Python, and Vault workflows.
-- Demonstrate break/fix recovery.
+- Validate installed tool versions and functionality.
+- Provide reusable runner validation.
+- Demonstrate Node.js, Python, and HashiCorp Vault workflows.
+- Demonstrate intentional break/fix recovery.
 
 ## Repository Structure
 
-    .
-    ├── .github/
-    │   └── workflows/
-    │       ├── node-service.yml
-    │       ├── python-service.yml
-    │       ├── runner-check.yml
-    │       └── vault-release-helper.yml
-    ├── ansible/
-    │   ├── inventory/
-    │   │   └── hosts.ini
-    │   ├── roles/
-    │   │   └── runner_setup/
-    │   │       ├── defaults/
-    │   │       │   └── main.yml
-    │   │       └── tasks/
-    │   │           └── main.yml
-    │   └── site.yml
-    ├── docs/
-    │   └── TOOLS.md
-    ├── examples/
-    │   ├── node-service/
-    │   └── python-service/
-    └── scripts/
-        └── validate-tools.sh
+```text
+.
+├── .github/
+│   └── workflows/
+│       ├── node-service.yml
+│       ├── python-service.yml
+│       ├── runner-check.yml
+│       ├── reusable-runner-check.yml
+│       └── vault-release-helper.yml
+├── ansible/
+│   ├── inventory/
+│   │   └── hosts.ini
+│   ├── roles/
+│   │   └── runner_setup/
+│   │       ├── defaults/
+│   │       │   └── main.yml
+│   │       └── tasks/
+│   │           ├── main.yml
+│   │           └── runner.yml
+│   └── site.yml
+├── docs/
+│   ├── RUNBOOK.md
+│   └── TOOLS.md
+├── examples/
+│   ├── node-service/
+│   └── python-service/
+├── scripts/
+│   └── validate-tools.sh
+├── versions.json
+└── README.md
+```
 
 ## Target Environment
 
@@ -54,50 +63,80 @@ This project standardizes runner environments by installing pinned tool versions
 - Internet connectivity
 - A sudo-capable user
 - Git and Ansible
-- A GitHub repository where you can register a self-hosted runner
 
 Install prerequisites:
 
-    sudo apt update
-    sudo apt install -y git ansible
+```bash
+sudo apt update
+sudo apt install -y git ansible
+```
 
 ## Provisioning
 
-Clone the repository on a fresh VM:
+Clone the repository:
 
-    git clone https://github.com/Harshal-112/standardized-github-runner.git
-    cd standardized-github-runner
+```bash
+git clone https://github.com/Harshal-112/standardized-github-runner.git
+cd standardized-github-runner
+```
 
 Run the Ansible playbook:
 
-    ansible-playbook -i ansible/inventory/hosts.ini ansible/site.yml --ask-become-pass
+```bash
+ansible-playbook -i ansible/inventory/hosts.ini ansible/site.yml --ask-become-pass
+```
 
-The playbook installs pinned APT packages, Node.js, npm, and Vault. It also configures executable links and verifies installed versions.
+The default playbook:
 
-Ansible provisions the tools. It does not register or install the GitHub Actions runner service.
+- Installs pinned APT packages.
+- Installs Node.js and npm.
+- Installs HashiCorp Vault.
+- Configures executable links.
+- Verifies installed tool versions.
 
-## Runner Registration
+Tool versions and APT package pins are maintained centrally in `versions.json`.
 
-1. Open the repository's Settings page on GitHub.
-2. Navigate to Actions → Runners.
-3. Select New self-hosted runner.
-4. Choose Linux and x64.
-5. Follow GitHub's generated installation and configuration instructions.
-6. Configure the runner using the short-lived registration token.
+### Runner lifecycle
 
-Use these labels:
+Runner lifecycle configuration is disabled by default:
 
-    self-hosted,linux,x64,ubuntu-24.04,standardized
+```yaml
+configure_github_runner: false
+```
 
-Run the runner as a non-root user and install it as a service using the runner package's service instructions.
+The default provisioning command installs and verifies tools without registering, replacing, or starting another GitHub Actions runner.
 
-Never commit registration tokens or other secrets.
+The optional lifecycle tasks support:
+
+- Ensuring a non-root runner user and group exist.
+- Creating a separate runner directory.
+- Downloading a pinned GitHub Actions runner archive.
+- Verifying the archive checksum.
+- Registering a runner using a temporary registration token.
+- Installing and starting a systemd service.
+- Checking existing registration identity and installed runner version.
+
+The lifecycle is opt-in. Do not enable it on a machine containing an unrelated or production runner registration.
+
+The registration token is supplied through:
+
+```text
+RUNNER_REGISTRATION_TOKEN
+```
+
+Never commit registration tokens or store them in repository files.
+
+The lifecycle currently supports fresh registration and reuse of a matching existing registration. Automatic unregistering, replacement, and complete rollback automation are not implemented.
+
+See [docs/RUNBOOK.md](docs/RUNBOOK.md) before attempting runner registration.
 
 ## Environment Validation
 
 Run:
 
-    ./scripts/validate-tools.sh
+```bash
+./scripts/validate-tools.sh
+```
 
 The validator checks:
 
@@ -113,36 +152,53 @@ The validator checks:
 
 A successful run ends with:
 
-    RESULT: ALL CHECKS PASSED
+```text
+RESULT: ALL CHECKS PASSED
+```
 
-The runner-check.yml workflow executes this validator on the self-hosted runner.
-
-## Example Workflows
+## GitHub Actions Workflows
 
 | Workflow | Purpose |
 |---|---|
-| runner-check.yml | Validates the runner environment |
-| node-service.yml | Installs dependencies, tests, builds, and archives a Node.js service |
-| python-service.yml | Creates a virtual environment, installs dependencies, runs tests and linting |
-| vault-release-helper.yml | Tests Vault authentication, restricted secret access, GitHub CLI, ZIP assets, and API connectivity |
+| `runner-check.yml` | Calls the reusable runner validation workflow |
+| `reusable-runner-check.yml` | Validates standardized runner tools and versions; can be called by another repository |
+| `node-service.yml` | Installs dependencies, tests, builds, and archives a Node.js service |
+| `python-service.yml` | Creates a virtual environment, installs dependencies, runs tests and linting |
+| `vault-release-helper.yml` | Tests Vault authentication, restricted secret access, GitHub CLI, ZIP assets, and API connectivity |
 
-The workflows target the standardized self-hosted runner labels. They can be triggered through their configured push events or manually through GitHub Actions where workflow dispatch is enabled.
+The reusable workflow targets runners with the expected standardized labels.
+
+External repositories can call it using:
+
+```yaml
+jobs:
+  runner-validation:
+    uses: Harshal-112/standardized-github-runner/.github/workflows/reusable-runner-check.yml@main
+```
+
+The caller must have access to the reusable workflow, and its runner must have the required labels.
 
 ## Vault Lab Configuration
 
 The Vault workflow expects a local development server on the same VM:
 
-    http://127.0.0.1:8200
+```text
+http://127.0.0.1:8200
+```
 
 Start it in a separate terminal:
 
-    vault server -dev -dev-listen-address=127.0.0.1:8200
+```bash
+vault server -dev -dev-listen-address=127.0.0.1:8200
+```
 
 Configure a restricted lab token with read-only access to the dummy secret.
 
 Add that token as a repository Actions secret named:
 
-    LAB_VAULT_TOKEN
+```text
+LAB_VAULT_TOKEN
+```
 
 Do not use production credentials or expose the Vault root token. The development server stores data in memory, so its data is lost when it stops.
 
@@ -150,21 +206,29 @@ Do not use production credentials or expose the Vault root token. The developmen
 
 On your lab VM, temporarily disable the Node.js executable link:
 
-    sudo mv /usr/local/bin/node /usr/local/bin/node.disabled
+```bash
+sudo mv /usr/local/bin/node /usr/local/bin/node.disabled
+```
 
 Run the validator:
 
-    ./scripts/validate-tools.sh
+```bash
+./scripts/validate-tools.sh
+```
 
 The validator should report failures because Node.js is unavailable.
 
 Restore the environment using Ansible:
 
-    ansible-playbook -i ansible/inventory/hosts.ini ansible/site.yml --ask-become-pass
+```bash
+ansible-playbook -i ansible/inventory/hosts.ini ansible/site.yml --ask-become-pass
+```
 
 Run validation again:
 
-    ./scripts/validate-tools.sh
+```bash
+./scripts/validate-tools.sh
+```
 
 The validator should pass after Ansible restores the executable link.
 
@@ -175,10 +239,14 @@ Only perform this demonstration on your own lab VM.
 - Runner jobs execute as a non-root user.
 - Ordinary workflow jobs must not require sudo.
 - Registration tokens must never be committed.
+- Runner registration must use short-lived tokens.
+- Token arguments may be briefly visible in process listings during registration.
 - Vault integration uses a local development server and restricted lab credentials.
 - Do not expose production infrastructure or credentials.
 - Do not run untrusted pull-request code on a self-hosted runner.
+- Keep runner registration credentials and directories protected.
 
 ## Documentation
 
-See [docs/TOOLS.md](docs/TOOLS.md) for pinned tool versions, installation methods, and version verification details.
+- [TOOLS.md](docs/TOOLS.md): Tool versions, installation methods, and verification details.
+- [RUNBOOK.md](docs/RUNBOOK.md): Runner rollout, verification, and rollback procedures.

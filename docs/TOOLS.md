@@ -8,26 +8,40 @@
 - Runner execution user: Non-root user
 - Provisioning: Ansible
 
-## Pinned Tool Versions
+## Tool Inventory
 
-| Tool | Exact Version | Installation Method |
+Exact version pins are maintained centrally in
+[`versions.json`](../versions.json). This file is the single source of truth
+for provisioning and validation.
+
+| Tool | Installation Method | Purpose |
 |---|---|---|
-| Git | 1:2.43.0-1ubuntu7.4 | APT |
-| curl | 8.5.0-2ubuntu10.16 | APT |
-| jq | 1.7.1-3ubuntu0.24.04.2 | APT |
-| GNU tar | 1.35+dfsg-3ubuntu0.4 | APT |
-| zip | 3.0-13ubuntu0.2 | APT |
-| unzip | 6.0-28ubuntu4.1 | APT |
-| GNU Make | 4.3-4.1build2 | APT |
-| Node.js | 22.23.5 | Official binary archive |
-| npm | 10.9.9 | Bundled with Node.js |
-| Python | 3.12.3 | APT |
-| Python APT package | 3.12.3-1ubuntu0.17 | APT |
-| Python venv package | 3.12.3-1ubuntu0.17 | APT |
-| pip runtime | 24.0 | APT |
-| Python pip package | 24.0+dfsg-1ubuntu1.3 | APT |
-| HashiCorp Vault | 2.2.2 | Official binary archive |
-| GitHub CLI | 2.45.0-1ubuntu0.3 | APT |
+| Git | APT | Clone repositories and manage source code |
+| curl | APT | Make HTTP requests and verify API connectivity |
+| jq | APT | Parse and manipulate JSON data |
+| GNU tar | APT | Create and inspect build archives |
+| zip | APT | Create ZIP release packages |
+| unzip | APT | Extract and validate ZIP archives |
+| GNU Make | APT | Run standardized project tasks such as linting |
+| Node.js | Official binary archive | Execute and test the Node.js example service |
+| npm | Bundled with Node.js | Install Node.js dependencies and run scripts |
+| Python | APT | Execute and test the Python example service |
+| pip | APT | Install Python project dependencies |
+| HashiCorp Vault | Official binary archive | Authenticate and read the restricted lab secret |
+| GitHub CLI | APT | Inspect GitHub releases and download release assets |
+| ca-certificates | APT | Enable trusted HTTPS connections |
+| gnupg | APT | Support package repository signing and key verification |
+| xz-utils | APT | Extract compressed archives |
+
+## Docker Decision
+
+Docker is intentionally excluded from the standardized tool inventory because
+the current acceptance workflows do not require container builds or
+Docker-based execution.
+
+Docker can be added when a documented workload requires container-related
+operations. Tools should be included based on actual workflow requirements
+rather than installed without a defined use case.
 
 ## Version Verification
 
@@ -43,17 +57,21 @@ The validation script at `scripts/validate-tools.sh` checks:
 - GNU Make execution.
 - GitHub CLI version.
 
-The workflow `.github/workflows/runner-check.yml` executes this validation on the self-hosted runner.
+The workflow `.github/workflows/runner-check.yml` executes this validation
+on the self-hosted runner.
 
 ## Version Management
 
-Tool versions must be updated consistently in:
+`versions.json` is the authoritative source for pinned tool versions.
 
-1. Ansible role defaults and verification tasks.
-2. This tool inventory.
-3. The validation script.
+- Ansible loads versions from this file.
+- `scripts/validate-tools.sh` reads expected versions from this file.
+- Workflows should read versions from this file instead of hardcoding them.
+- `docs/TOOLS.md` describes tool purposes and installation methods without
+  maintaining a second copy of version numbers.
 
-Changes must be tested on a lab VM before being proposed for deployment.
+Review versions monthly and update the central file after checking upstream
+releases or Ubuntu package availability. Test every update on a lab VM.
 
 ## Security and Execution
 
@@ -64,4 +82,6 @@ Changes must be tested on a lab VM before being proposed for deployment.
 
 ## Scope
 
-The inventory covers tools required by runner validation and example workflows. Additional tools should only be introduced when a documented workflow requires them.
+The inventory covers tools required by runner validation and example workflows.
+Additional tools should only be introduced when a documented workflow requires
+them.
