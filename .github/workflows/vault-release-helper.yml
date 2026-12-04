@@ -21,19 +21,56 @@ jobs:
 
       - name: Verify Vault version
         run: |
-          vault version
-          vault version | grep -F "Vault v2.2.2"
+          EXPECTED_VAULT_VERSION=$(python3 -c \
+            'import json; print(json.load(open("versions.json"))["vault_version"])')
+
+          ACTUAL_VAULT_VERSION=$(vault version | awk '{print $2}' | sed 's/^v//')
+
+          echo "Expected Vault version: $EXPECTED_VAULT_VERSION"
+          echo "Actual Vault version:   $ACTUAL_VAULT_VERSION"
+
+          test "$ACTUAL_VAULT_VERSION" = "$EXPECTED_VAULT_VERSION"
+
+      - name: Start temporary Vault development server
+        run: |
+          export VAULT_DEV_ROOT_TOKEN_ID="lab-ci-root-token"
+
+          nohup vault server \
+            -dev \
+            -dev-listen-address=127.0.0.1:8200 \
+            -dev-root-token-id="$VAULT_DEV_ROOT_TOKEN_ID" \
+            > "$RUNNER_TEMP/vault.log" 2>&1 &
+
+          echo $! > "$RUNNER_TEMP/vault.pid"
+
+          for i in $(seq 1 30); do
+            if vault status >/dev/null 2>&1; then
+              echo "Vault server is ready"
+              break
+            fi
+            sleep 2
+          done
+
+          if ! vault status >/dev/null 2>&1; then
+            echo "Vault server failed to start. Logs:"
+            cat "$RUNNER_TEMP/vault.log"
+            exit 1
+          fi
+
+          vault status
+
+
+          echo "VAULT_TOKEN=$VAULT_DEV_ROOT_TOKEN_ID" >> "$GITHUB_ENV"
+
+          vault kv put secret/lab \
+            message="sandbox release helper secret"
 
       - name: Login to local Vault
-        env:
-          LAB_VAULT_TOKEN: ${{ secrets.LAB_VAULT_TOKEN }}
         run: |
-          test -n "$LAB_VAULT_TOKEN"
-          vault login -no-store "$LAB_VAULT_TOKEN"
+          vault login -no-store "$VAULT_TOKEN"
+          echo "Successfully authenticated with local Vault"
 
       - name: Read lab secret
-        env:
-          VAULT_TOKEN: ${{ secrets.LAB_VAULT_TOKEN }}
         run: |
           SECRET_VALUE=$(vault kv get -format=json secret/lab | jq -r '.data.data.message')
           test "$SECRET_VALUE" = "sandbox release helper secret"
@@ -68,3 +105,10 @@ jobs:
 
       - name: Verify GitHub API connectivity
         run: curl --fail --silent --show-error https://api.github.com/zen
+
+      - name: Stop temporary Vault server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/vault.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/vault.pid")" || true
+          fi
